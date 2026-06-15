@@ -1,0 +1,47 @@
+setwd("C:/Users/pc/OneDrive/Documents/Dembele")
+
+# ── index.Rmd ─────────────────────────────────────────────────
+cat('---
+title: "Projet Big Data Analyse des ventes"
+author: "Alhassane"
+date: "2026-06-15"
+site: bookdown::bookdown_site
+output: bookdown::gitbook
+---
+
+# Présentation du projet
+
+Ce projet analyse 2000 transactions de vente sur 2023-2024.
+Les données couvrent 4 régions, 3 catégories et 300 clients.
+', file = "index.Rmd")
+
+# ── 01-intro.Rmd ──────────────────────────────────────────────
+cat('# Exploration des donnees
+
+## Chargement
+
+ventes <- read.csv("ventes.csv", stringsAsFactors = FALSE)
+ventes$date <- as.Date(ventes$date)
+ventes$ca   <- ventes$prix_unitaire * ventes$quantite
+
+## Resume statistique
+
+summary(ventes)
+', file = "01-intro.Rmd")
+
+# ── 02-analyse.Rmd ────────────────────────────────────────────
+cat('# Modelisation statistique
+
+## Regression lineaire
+
+ventes$categorie <- as.factor(ventes$categorie)
+ventes$region    <- as.factor(ventes$region)
+ventes$promotion <- as.factor(ventes$promotion)
+modele <- lm(ca ~ categorie + region + promotion,
+             data = ventes)
+summary(modele)
+', file = "02-analyse.Rmd")
+
+# Vérification
+cat("Fichiers présents :", paste(list.files(pattern="*.Rmd"), collapse=", "), "\n")
+bookdown::render_book("index.Rmd")

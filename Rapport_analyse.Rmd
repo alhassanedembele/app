@@ -1,0 +1,166 @@
+---
+title: "Analyse des ventes — L2 Big Data"
+author: "Alhassane"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    theme: flatly
+    self_contained: true
+    df_print: paged
+bibliography: biblio.bib
+params:
+  region: "Nord"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_knit$set(root.dir = "C:/Users/pc/OneDrive/Documents")
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(dplyr)
+library(ggplot2)
+library(plotly)
+
+ventes <- read.csv("ventes.csv", stringsAsFactors = FALSE)
+ventes$date      <- as.Date(ventes$date)
+ventes$categorie <- as.factor(ventes$categorie)
+ventes$region    <- as.factor(ventes$region)
+ventes$promotion <- as.factor(ventes$promotion)
+ventes$ca        <- ventes$prix_unitaire * ventes$quantite
+```
+
+# Introduction
+
+Ce rapport analyse les transactions de vente sur la période 2023-2024.
+Le jeu de données contient **`r nrow(ventes)`** transactions et 
+**`r n_distinct(ventes$client_id)`** clients uniques.
+
+# Exploration des données
+
+## Résumé statistique
+
+```{r resume}
+summary(ventes[, c("prix_unitaire", "quantite", "ca")])
+```
+
+## Valeurs manquantes
+
+```{r na}
+na_df <- data.frame(
+  Variable    = names(ventes),
+  Manquants   = colSums(is.na(ventes)),
+  Pourcentage = round(colSums(is.na(ventes)) / nrow(ventes) * 100, 2)
+)
+knitr::kable(na_df, row.names = FALSE)
+```
+
+## CA par région (filtre paramètre)
+
+```{r region_param}
+ventes_region <- ventes %>% filter(region == params$region)
+cat("Région filtrée :", params$region)
+cat("\nNombre de transactions :", nrow(ventes_region))
+cat("\nCA total :", round(sum(ventes_region$ca, na.rm=TRUE), 2), "€")
+```
+
+# Modélisation statistique
+## Analyse de la région : `r params$region`
+
+```{r analyse_region}
+ventes_reg <- ventes %>% filter(region == params$region)
+
+cat("Région        :", params$region, "\n")
+cat("Transactions  :", nrow(ventes_reg), "\n")
+cat("CA total      :", round(sum(ventes_reg$ca, na.rm=TRUE), 2), "€\n")
+cat("CA moyen      :", round(mean(ventes_reg$ca, na.rm=TRUE), 2), "€\n")
+cat("Clients uniques:", n_distinct(ventes_reg$client_id), "\n")
+
+# Graphique CA par produit pour cette région
+ca_produit <- ventes_reg %>%
+  group_by(produit) %>%
+  summarise(ca = sum(ca, na.rm=TRUE), .groups="drop") %>%
+  arrange(desc(ca))
+
+ggplot(ca_produit, aes(x=reorder(produit, ca), y=ca, fill=ca)) +
+  geom_bar(stat="identity") +
+  scale_fill_viridis_c() +
+  coord_flip() +
+  theme_minimal() +
+  labs(title = paste("CA par produit — Région", params$region),
+       x = "Produit", y = "CA (€)")
+```
+## Régression linéaire
+
+```{r regression}
+modele <- lm(ca ~ categorie + region + promotion, 
+             data = ventes[!is.na(ventes$ca), ])
+summary(modele)
+```
+
+## Test de Kruskal-Wallis
+
+```{r kruskal}
+ventes$mois_num <- as.integer(format(ventes$date, "%m"))
+kruskal.test(ca ~ mois_num, data = ventes)
+```
+
+# Visualisations
+
+## CA mensuel par catégorie
+
+```{r graphe1, fig.width=10, fig.height=5}
+ca_mois <- ventes %>%
+  mutate(mois = format(date, "%Y-%m")) %>%
+  group_by(mois, categorie) %>%
+  summarise(ca = sum(ca, na.rm=TRUE), .groups="drop")
+
+ggplot(ca_mois, aes(x=mois, y=ca, fill=categorie)) +
+  geom_bar(stat="identity") +
+  scale_fill_viridis_d() +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle=45, hjust=1)) +
+  labs(title="CA mensuel par catégorie", x="Mois", y="CA (€)")
+```
+
+## Boxplot interactif
+
+```{r graphe2, fig.width=10}
+p <- ggplot(ventes[!is.na(ventes$prix_unitaire),],
+            aes(x=categorie, y=prix_unitaire, fill=promotion)) +
+  geom_boxplot() +
+  facet_wrap(~region, nrow=1) +
+  theme_minimal() +
+  labs(title="Prix unitaire par catégorie et région")
+ggplotly(p)
+```
+# Graphiques interactifs complets
+
+## Evolution temporelle interactive
+
+```{r plotly_evolution, fig.width=10}
+ca_jour <- ventes %>%
+  group_by(date) %>%
+  summarise(ca = sum(ca, na.rm=TRUE), .groups="drop")
+
+plot_ly(ca_jour, x=~date, y=~ca, type="scatter", mode="lines",
+        line=list(color="#3498db", width=1.5),
+        hovertemplate="Date: %{x}<br>CA: %{y:.2f} €<extra></extra>") %>%
+  layout(title  = "Évolution quotidienne du CA",
+         xaxis  = list(title="Date"),
+         yaxis  = list(title="CA (€)"),
+         hovermode = "x unified")
+```
+
+## Répartition CA par région interactive
+
+```{r plotly_region, fig.width=8}
+ca_region <- ventes %>%
+  group_by(region) %>%
+  summarise(ca=sum(ca, na.rm=TRUE), .groups="drop")
+
+plot_ly(ca_region, labels=~region, values=~ca, type="pie",
+        textinfo="label+percent",
+        hovertemplate="%{label}<br>CA: %{value:.0f} €<extra></extra>") %>%
+  layout(title="Répartition du CA par région")
+```
